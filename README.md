@@ -1,5 +1,7 @@
 # 严父 DRAF
 
+**中文** | [English](README.en.md)
+
 > **让一个 AI 去管其他 AI。**
 
 **严父（DRAF）** 是一个 Windows 小工具：在一个文件夹里建一个「工作区」，把活拆成一张张**工单**，交给你本机的各种 AI（Codex、Claude Code、Gemini、豆包、WorkBuddy、Trae、Qoder…）去干；谁接了、做到哪、交了什么，一张**台账**看得见。
