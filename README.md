@@ -74,7 +74,7 @@ powershell -ExecutionPolicy Bypass -File scripts\build.ps1
 ## 目录
 
 ```
-src\        11 个 v46_*.cs + AI_MAP.md（内置 AI 操作地图）+ app.manifest + 图标
+src\        9 个 v46_*.cs + AI_MAP.md（内置 AI 操作地图）+ app.manifest + 图标
 scripts\    build.ps1
 docs\       截图
 CHANGELOG.md
