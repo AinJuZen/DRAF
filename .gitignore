@@ -1,0 +1,28 @@
+# 严父 DRAF 源码仓库 · .gitignore（只收源码/测试/脚本/文档）
+# 产物与临时文件
+dist/
+*.exe
+*.dll
+*.pdb
+*.bak
+*.old
+*.tmp
+*.log
+_tmp*/
+_tmp*.*
+*.user
+.vs/
+obj/
+bin/
+
+# 运行态 / 用户数据 —— 永远不要进仓库
+config.ini
+config.*.ini
+*.migrated
+.old/
+_归档/
+
+# 单独放：本机环境 / 个人文件
+*.swp
+.DS_Store
+Thumbs.db
