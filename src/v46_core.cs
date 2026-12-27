@@ -1830,8 +1830,8 @@ namespace YanFu
 
         public static string LastSaveCustomError = "";
         // 033 BUG3：仅用于隔离故障注入测试的内部钩子（生产路径恒为 null）
-        internal static Func<string, bool> TestUnhideAiOverride;
-        internal static Func<List<CustomAgent>, bool> TestRollbackSetCustomAgentsOverride;
+        internal static Func<string, bool> TestUnhideAiOverride = null;
+        internal static Func<List<CustomAgent>, bool> TestRollbackSetCustomAgentsOverride = null;
 
         public static bool SaveCustomAgent(string code, string display, string exePath, string procName)
         {
@@ -2249,13 +2249,20 @@ namespace YanFu
             return FirstOf(text, keys);
         }
 
+        // 字段允许冒号、空白或紧接绝对路径，避免把“地址簿”“路径说明”识别成字段。
+        const string FieldBoundary = @"(?=$|[ \t:：“「""]|\x60|[A-Za-z]:[\\/]|\\\\)";
+        const string DeliveryHeading = @"[ \t]*#{1,6}[ \t]*东西在哪" + FieldBoundary + @"[ \t]*[:：]?[ \t]*";
+
         public static List<string> Paths(string text)
         {
             List<string> found = new List<string>();
             if (string.IsNullOrEmpty(text)) return found;
 
+            // 090 AUD-03（Grok 20261226）：纯 CR（旧 Mac / 某些工具）也当换行 → 统一成 \n 再解析
+            if (text.IndexOf('\r') >= 0) text = text.Replace("\r\n", "\n").Replace('\r', '\n');
+
             // 1) “东西在哪”小节：同时提取标题同行内容与正文多行列表（直到下一个 Markdown 标题或文末）
-            foreach (Match m in Regex.Matches(text, @"(?m)^[ \t]*#{1,6}[ \t]*东西在哪[ \t]*[:：]?[ \t]*([^\r\n]*)(?:\r?\n([\s\S]*?))?(?=\r?\n[ \t]*#{1,6}[ \t]+|\z)"))
+            foreach (Match m in Regex.Matches(text, @"(?m)^" + DeliveryHeading + @"([^\n]*)(?:\n(?![ \t]*#{1,6}[ \t]+)([\s\S]*?))?(?=\n[ \t]*#{1,6}[ \t]+|\z)"))
             {
                 Collect(m.Groups[1].Value, found);
                 if (m.Groups[2].Success) Collect(m.Groups[2].Value, found);
@@ -2275,16 +2282,16 @@ namespace YanFu
                     for (int k = li2 + 1; k < lines2.Length; k++)
                     {
                         string sk2 = lines2[k].Trim();
-                        if (FenceRun(sk2) >= fl2) { cj2 = k; break; }
+                        if (ClosesFence(lines2[li2], sk2, fl2)) { cj2 = k; break; }
                         if (CleanLine(lines2[k]).Trim().StartsWith("#")) break;
                     }
                     if (cj2 > li2) li2 = cj2;
                     continue;
                 }
                 if (line.Length == 0) continue;
-                Match hm = Regex.Match(line, @"^#{1,6}\s*东西在哪\s*[:：]?\s*(.*)$");
+                Match hm = Regex.Match(line, @"^" + DeliveryHeading + @"(.*)$");
                 if (hm.Success) { Collect(hm.Groups[1].Value, found); continue; }
-                Match lm = Regex.Match(line, @"^(?:东西在哪|东西在|产物位置|输出位置|路径|地址)\s*[:：]?\s*(.*)$");
+                Match lm = Regex.Match(line, @"^(?:东西在哪|东西在|产物位置|输出位置|路径|地址)" + FieldBoundary + @"\s*[:：]?\s*(.*)$");
                 if (lm.Success) Collect(lm.Groups[1].Value, found);
             }
 
@@ -2311,7 +2318,7 @@ namespace YanFu
                     for (int k = li3 + 1; k < lines3.Length; k++)
                     {
                         string sk3 = lines3[k].Trim();
-                        if (FenceRun(sk3) >= fl3) { cj3 = k; break; }
+                        if (ClosesFence(lines3[li3], sk3, fl3)) { cj3 = k; break; }
                         if (CleanLine(lines3[k]).Trim().StartsWith("#")) break;
                     }
                     if (cj3 > li3) li3 = cj3;
@@ -2347,11 +2354,18 @@ namespace YanFu
             return s.Substring(i).Trim();
         }
 
-        // 075 P4-4：围栏长度（行首 ≥3 个反引号才是围栏标记）；四反引号围栏里的 ``` 不算收尾
+        static bool ClosesFence(string opening, string closing, int minimum)
+        {
+            return closing.Length >= minimum && closing[0] == opening.Trim()[0] &&
+                FenceRun(closing) == closing.Length;
+        }
+
+        // 075 P4-4：围栏长度（行首 ≥3 个相同反引号或波浪号）；四反引号围栏里的 ``` 不算收尾
         static int FenceRun(string s)
         {
+            if (s.Length < 3 || (s[0] != '`' && s[0] != '~')) return 0;
             int n = 0;
-            while (n < s.Length && s[n] == '`') n++;
+            while (n < s.Length && s[n] == s[0]) n++;
             return n >= 3 ? n : 0;
         }
 
@@ -2373,7 +2387,7 @@ namespace YanFu
                     for (int k = li + 1; k < lines.Length; k++)
                     {
                         string sk = lines[k].Trim();
-                        if (FenceRun(sk) >= fl) { cj = k; break; }
+                        if (ClosesFence(lines[li], sk, fl)) { cj = k; break; }
                         if (CleanLine(lines[k]).Trim().StartsWith("#")) break;   // 075 P4-4b：不跨小节配对
                     }
                     if (cj > li) li = cj;
@@ -5705,12 +5719,30 @@ namespace YanFu
             string tag = Guid.NewGuid().ToString("N").Substring(0, 8);
             string tmp = idx + ".yf-" + tag + ".tmp";
             string backup = idx + ".yf-" + tag + ".old";
+            // 090 P3-1（Grok 20261226 AUD-01）：这条路径绕过 Fs.Write 自己写盘 → 也要登记自写标记，
+            //   否则自写的 index.md 会被 MainForm.IsSelfWrite 判成「别人写的」，多触发一次文件监听扫描。
+            Fs.NoteSelfWrite(idx);
+            Fs.NoteSelfWrite(tmp);
+            Fs.NoteSelfWrite(backup);
             try
             {
                 File.WriteAllText(tmp, text, Fs.Bom);
                 if (File.Exists(idx))
                 {
-                    File.Replace(tmp, idx, backup);
+                    try { File.Replace(tmp, idx, backup); }
+                    catch
+                    {
+                        // 090 P3-1：受限环境（沙箱/网络盘/非 NTFS）File.Replace 可能失败 → 先把旧文件挪成 backup，
+                        //   再把新文件挪进去；失败把 backup 挪回来（与 Fs.Write 的兜底同思路）
+                        bool oldMoved = false;
+                        try { File.Move(idx, backup); oldMoved = true; } catch { }
+                        try { File.Move(tmp, idx); }
+                        catch
+                        {
+                            if (oldMoved) { try { if (!File.Exists(idx) && File.Exists(backup)) File.Move(backup, idx); } catch { } }
+                            throw;
+                        }
+                    }
                     try { if (File.Exists(backup)) File.Delete(backup); } catch { }
                 }
                 else
