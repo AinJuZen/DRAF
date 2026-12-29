@@ -1,4 +1,4 @@
-﻿// 严父 DRAF · v38l · 拆分版
+﻿// 严父 DRAF · 看板视图与筛选渲染
 // 多文件 partial，编译仍是一个 exe，零依赖，.NET Framework 4，WinForms。
 //
 // 层级：工作区（一个文件夹）→ 任务（一个子文件夹）→ 格子的 inbox/outbox + 产出
@@ -48,7 +48,7 @@ namespace YanFu
             taskMissRounds = 0;
             wsMissRounds = 0;
             readFailNotice = false;
-            SetReadFailBanner(false);   // 切工作区立刻清掉旧横幅，不等下一次发布（DeepSeek 126 的 P3-2）
+            SetReadFailBanner(false);   // 切工作区立刻清掉旧横幅，不等下一次刷新
             pendingWs = "";
             scanEpoch++;
             if (ws == null)
@@ -59,13 +59,13 @@ namespace YanFu
             }
             if (ws.Hidden)
             {
-                // 归档的只能从「已归档」里点开；这里不偷偷解归档（复核 P2-2）
+                // 归档任务只能从「已归档」视图打开，此处不隐式解归档
                 ws = null;
                 side.Reload(workspaces);
                 ShowPage();
                 return;
             }
-            // 盘暂时摸不到：别在这里建目录、别写 current，配置保留（DeepSeek 119 的 P2）
+            // 盘暂时不可达：不建目录、不改写 current，保留原配置
             if (SnapshotSaysDriveDown(ws.Path) || (!Fs.DirExists(ws.Path) && !Fs.DriveAvailable(ws.Path)))
             {
                 Program.Log("工作区所在盘不可用，先不打开：" + ws.Path);
@@ -76,7 +76,7 @@ namespace YanFu
                 SetStatus("工作区所在盘暂时不可用，配置已保留", true);
                 return;
             }
-            // 盘在、目录没了：别静默 EnsureWorkspace 建一个空工作区（DeepSeek 120 的 P3）
+            // 盘在但目录缺失：不静默 EnsureWorkspace 建空工作区
             if (!Fs.DirExists(ws.Path))
             {
                 Workspace gone = ws;
@@ -137,7 +137,7 @@ namespace YanFu
             lastBad = -1;    // 地址异常提醒也重新起算
             taskMissRounds = 0;
             readFailNotice = false;
-            SetReadFailBanner(false);   // 切任务立刻清掉旧横幅（DeepSeek 126 的 P3-2）
+            SetReadFailBanner(false);   // 切任务立刻清掉旧横幅
             if (t != null && side != null) side.ExpandFor(t.Path);
             task = t;
             if (t != null)
@@ -215,7 +215,7 @@ namespace YanFu
             }
         }
 
-        // 读不到任务时标题常驻提醒：状态栏会被下一个动作覆盖（DeepSeek 120 的 P3-1）
+        // 读不到任务时标题常驻提醒，避免被状态栏下一个动作覆盖
         void SetReadFailBanner(bool on)
         {
             readFailNotice = on;
@@ -223,7 +223,7 @@ namespace YanFu
         }
 
         // 标题同时承担两件事：读不到任务、以及“有 N 张单要看一下”。
-        // 后者点开能看回执原文，静默失败不再静默（外部复评 127 的 P1）。
+        // 后者点开可查看回执原文，避免异常静默隐藏。
         void RefreshBoardTitle()
         {
             if (boardTitle == null) return;
@@ -319,7 +319,7 @@ namespace YanFu
             string text = hit.Item.ToolTipText;
             if (string.IsNullOrEmpty(text)) return;
             string key = hit.Item.Index + "|" + text;
-            // 同一条且还显示着才不重弹；被外部收掉后允许再弹（DeepSeek 123 的防御性建议）
+            // 同一条且仍在显示时不重弹；被外部收掉后允许再弹
             if (key == boardTipKey && boardTip.Visible) return;
             boardTipKey = key;
             boardTip.ShowTip(text, Cursor.Position);
@@ -428,7 +428,7 @@ namespace YanFu
         {
             if (board == null) return;
             HideBoardTip();
-            // 重建全部行时保住滚动位置和选中行，避免每 5 秒跳回顶部（外部复评 127 的 P3）
+            // 重建全部行时保留滚动位置和选中行，避免每 5 秒跳回顶部
             int topIndex = -1;
             string selKey = "";
             try { if (board.TopItem != null) topIndex = board.TopItem.Index; } catch { }
@@ -721,7 +721,7 @@ namespace YanFu
         void FillCards()
         {
             if (cardsHost == null) return;
-            // 旧卡片连同子控件一起 Dispose，避免每轮刷新攒句柄（外部复评 127 的 P3）
+            // 旧卡片连同子控件一起释放，避免周期刷新积累句柄
             while (cardsHost.Controls.Count > 0)
             {
                 Control old = cardsHost.Controls[0];

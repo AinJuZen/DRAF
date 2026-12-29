@@ -1,4 +1,4 @@
-﻿// 严父 DRAF · v38l · 拆分版
+﻿// 严父 DRAF · 主窗布局与控件初始化
 // 多文件 partial，编译仍是一个 exe，零依赖，.NET Framework 4，WinForms。
 //
 // 层级：工作区（一个文件夹）→ 任务（一个子文件夹）→ 格子的 inbox/outbox + 产出
@@ -71,6 +71,7 @@ namespace YanFu
         Bubble bubble;
         Timer watch;
         Timer heal, healTray;   // 启动自愈定时器，关窗要一起释放
+        bool trayIconOwned;     // 托盘图标是否由 MakeTrayIcon() 克隆生成（归属本窗体释放）
         List<FileSystemWatcher> fsWatches = new List<FileSystemWatcher>();   // 工作区可多个，本地盘各挂一个
         List<string> fsWatchPaths = new List<string>();   // 与 fsWatches 一一对应，出错时知道是哪个工作区
         List<string> fsRetryPaths = new List<string>();   // 等重挂的工作区（只重挂失败的，不拖累别人）
@@ -111,7 +112,7 @@ namespace YanFu
                     if (!w.Hidden && Fs.DirExists(w.Path)) { cur = w.Path; break; }
 
             BuildUi();
-            SystemEvents.SessionSwitch += OnSessionSwitch;   // 锁屏/断开会话时收提示（DeepSeek 123 的 P3-4）
+            SystemEvents.SessionSwitch += OnSessionSwitch;   // 锁屏或断开会话时收起浮层提示
             LoadWorkspace(cur);
             BuildTray();
             BuildFloat();
@@ -123,7 +124,7 @@ namespace YanFu
                 if (Cfg.StartupNotice.Length > 0) { SetStatusNotice(Cfg.StartupNotice); Cfg.StartupNotice = ""; }
                 // 构造期句柄未建，首轮扫描放到 Shown。
                 // 但如果构造期那一轮扫得太快、回来时句柄还没建，结果会被丢（scanning 已复位、scanStarted 已置位），
-                // 这里用 snapshot==null 兜住：补一次，别空等到第一次轮询（V48.5.19）
+                // 用 snapshot==null 兜底补刷一次，避免空等到第一次轮询
                 if (!scanStarted || snapshot == null) StartBackgroundScan(false);
             };
             // 拖窗口改尺寸时，系统跑在 resize 模态循环里：WM_PAINT 排在输入消息后面、还会被合并，
@@ -683,7 +684,7 @@ namespace YanFu
             board.MouseMove += delegate (object s, MouseEventArgs e) { ShowBoardTip(e.Location); };
             board.MouseLeave += delegate { HideBoardTip(); };
             // 提示窗是 TopMost：最小化、失焦、滚轮、点击、键盘、主窗移动都要收，
-            // 否则会盖在别的窗口上（DeepSeek 122 的 P3-1）
+            // 避免提示浮层遮挡其它前台窗口
             board.Scrolled += delegate { SuppressBoardTip(); };
             board.MouseDown += delegate { SuppressBoardTip(); };
             board.KeyDown += delegate { SuppressBoardTip(); };
@@ -691,7 +692,7 @@ namespace YanFu
             Deactivate += delegate { SuppressBoardTip(); };
             Resize += delegate { SuppressBoardTip(); };
             Move += delegate { SuppressBoardTip(); };
-            // Esc 收提示：看板没焦点时也要管用（DeepSeek 123 的 P3-2）
+            // Esc 收起提示：看板未获焦点时同样生效
             KeyPreview = true;
             KeyDown += delegate (object s, KeyEventArgs e)
             {
@@ -830,7 +831,7 @@ namespace YanFu
             status.Controls.Add(lblCredit);
 
             // 状态栏宽度跟着窗口走：左侧提示占剩余宽度，右侧计数贴右；权责行也在这里排版。
-            // 只注册这一段，避免旧的 Resize 回调在极窄窗口把 lblCount 写成负坐标（Gemini 复核 P4）。
+            // 统一由本回调定位，避免极窄窗口下 lblCount 出现负坐标。
             EventHandler fitStatus = delegate
             {
                 if (lblStatus == null || lblCount == null) return;

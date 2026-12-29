@@ -1,4 +1,4 @@
-﻿// 严父 DRAF · v38l · 拆分版
+﻿// 严父 DRAF · 主窗操作与右键动作
 // 多文件 partial，编译仍是一个 exe，零依赖，.NET Framework 4，WinForms。
 //
 // 层级：工作区（一个文件夹）→ 任务（一个子文件夹）→ 格子的 inbox/outbox + 产出
@@ -23,7 +23,7 @@ namespace YanFu
     {
         // ---------- 动作 ----------
 
-        // status_hint 缓存 5 秒：既不每次设状态都读盘，也不至于改了配置要重启（V39 P3-5 / DSH P4）
+        // status_hint 缓存 5 秒：避免频繁读盘，同时改配置后无需重启即可生效
         bool statusHintKnown;
         DateTime statusHintAt;
         bool statusHintOn = true;
@@ -436,7 +436,7 @@ namespace YanFu
             SetStatus("建好了：「" + name + "」", false);
         }
 
-        // 临时右键菜单用完就 Dispose，别让长期运行的进程攒句柄（外部复评 127 的 P3）
+        // 临时右键菜单用完即释放，避免长期运行积累 GDI/窗口句柄
         // static：探针可以直接调用它，验“菜单真的弹出来”，不再只查方法在不在（Qoder 130 的 P0）
         static void ShowMenu(ContextMenuStrip m)
         {
@@ -685,7 +685,7 @@ namespace YanFu
             if (stem == "CON" || stem == "PRN" || stem == "AUX" || stem == "NUL" ||
                 stem == "CONIN$" || stem == "CONOUT$")
                 return true;
-            // 048 S3：上标数字 ¹²³ 也算保留设备名（COM¹ / LPT² 等）
+            // 上标数字 ¹²³ 也属于 Windows 保留设备名（如 COM¹ / LPT²）
             if (stem.Length == 4 && (stem.StartsWith("COM") || stem.StartsWith("LPT")) &&
                 (stem[3] >= '1' && stem[3] <= '9' || stem[3] == '\u00B9' || stem[3] == '\u00B2' || stem[3] == '\u00B3'))
                 return true;
@@ -695,7 +695,7 @@ namespace YanFu
         // 新建任务 / 重命名任务 / 重命名工作区共用一份文件夹名校验。
         // 合法返回 null；不合法返回给用户看的原因。
         // 不能只靠 Path.GetInvalidFileNameChars()：它放行 '.'、'..' 和结尾的点，
-        // 而 "..\x" 这种写法会把文件夹挪到父目录（V48.5.7，Gemini 复测 P2）。
+        // 且 "..\x" 这类相对路径会把文件夹建到父目录，必须拦截。
         static string FolderNameError(string name)
         {
             name = (name ?? "").Trim();
@@ -713,8 +713,8 @@ namespace YanFu
         }
 
         // 任务名额外拦严父自己的保留目录名（agents/产出/readme.md 等）：
-        // 这些名字建得出来，但扫描会跳过，任务会“建了却看不见”（MiniMax V48.5.8 P2）。
-        // 以点开头的名字同样会被 Desk.Tasks 跳过（core 里避开 .git 的那一跳，MiniMax V48.5.9 P2）。
+        // 这些保留目录名虽可创建，但扫描会跳过，会导致任务“建了却看不见”。
+        // 以点开头的名字同样会被 Desk.Tasks 跳过（用于避开 .git 等隐藏目录）。
         static string TaskNameError(string name)
         {
             string err = FolderNameError(name);
@@ -1014,7 +1014,7 @@ namespace YanFu
         {
             Desk.Snapshot s = snapshot;
             if (s == null || s.HiddenAi == null) return;
-            // 忽略 = 加进忽略表（V48.5.22 这里误写成 Remove，等于没同步）
+            // 忽略 = 加入忽略表，与配置持久化保持一致
             string k = Scanner.Norm(Scanner.Canonical(code));
             if (!s.HiddenAi.Contains(k)) s.HiddenAi.Add(k);
         }
@@ -1174,12 +1174,13 @@ namespace YanFu
         {
             try
             {
-                if (Fs.DirExists(path)) Process.Start("explorer.exe", "\"" + path + "\"");
-                else if (Fs.FileExists(path)) Process.Start("explorer.exe", "/select,\"" + path + "\"");
+                // 及时释放 Process.Start 返回的 Process 句柄
+                if (Fs.DirExists(path)) { using (Process.Start("explorer.exe", "\"" + path + "\"")) { } }
+                else if (Fs.FileExists(path)) { using (Process.Start("explorer.exe", "/select,\"" + path + "\"")) { } }
                 else
                 {
                     string dir = Path.GetDirectoryName(path);
-                    if (Fs.DirExists(dir)) Process.Start("explorer.exe", "\"" + dir + "\"");
+                    if (Fs.DirExists(dir)) { using (Process.Start("explorer.exe", "\"" + dir + "\"")) { } }
                     else SetStatus("这个位置已经不在了", true);
                 }
             }
@@ -1253,7 +1254,7 @@ namespace YanFu
                     return;
                 }
                 if (!name.EndsWith(".md", StringComparison.OrdinalIgnoreCase)) name += ".md";
-                // 先补 .md 再量长度，避免 100 字输入实际落盘 103 字（Gemini4 V48.5.8 P4）。
+                // 先补 .md 再量长度，避免边界长度输入落盘后超限。
                 if (name.Length > 100) { SetStatus("文件名太长，先控制在 100 字以内（含 .md）", true); return; }
                 string target = Path.Combine(dir, name);
                 string newId = Parser.IdOf(target);

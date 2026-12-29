@@ -1,4 +1,4 @@
-﻿// 严父 DRAF · v38l · 拆分版
+﻿// 严父 DRAF · 主窗托盘、轮询与生命周期
 // 多文件 partial，编译仍是一个 exe，零依赖，.NET Framework 4，WinForms。
 //
 // 层级：工作区（一个文件夹）→ 任务（一个子文件夹）→ 格子的 inbox/outbox + 产出
@@ -75,12 +75,14 @@ namespace YanFu
             tray = new NotifyIcon();
             tray.Text = Brand.Name + " v" + Brand.DisplayVersion;
             // 图标必须非空，否则托盘一个都不显示，而且不报错
-            try { tray.Icon = Icon != null ? Icon : MakeTrayIcon(); }
-            catch { try { tray.Icon = MakeTrayIcon(); } catch { tray.Icon = SystemIcons.Application; } }
+            // 记录托盘图标归属：MakeTrayIcon() 克隆出的副本归本窗体释放，窗体共享 Icon 不可释放
+            trayIconOwned = false;
+            try { if (Icon != null) tray.Icon = Icon; else { tray.Icon = MakeTrayIcon(); trayIconOwned = true; } }
+            catch { try { tray.Icon = MakeTrayIcon(); trayIconOwned = true; } catch { tray.Icon = SystemIcons.Application; } }
             tray.Visible = true;
             // 托盘和球用同一份菜单内容，不许两边不一样。
             // 托盘这份常驻，Opening 时清空重填：不在右键事件里换菜单，更不同步 Dispose。
-            //（V48.5.16 加的同步 Dispose 会把正在弹出的菜单销毁，右键点不开；浮球那套 V48.5.17 已改）
+            // （同步 Dispose 会销毁正在弹出的菜单导致右键失效，因此延迟释放）
             ContextMenuStrip trayMenu = new ContextMenuStrip();
             trayMenu.ShowImageMargin = false;
             // 先填一份：空菜单第一次 Show 会被量成 0 尺寸，右键看着像没反应（本机实测）
@@ -101,6 +103,27 @@ namespace YanFu
                 "  托盘可见=" + tray.Visible +
                 "  图标=" + (tray.Icon == null ? "空" : "有") +
                 "  exe=" + Application.ExecutablePath);
+        }
+
+        // 拆托盘的统一路径：先摘除并释放菜单（NotifyIcon.Dispose 不会自动释放 ContextMenuStrip）；
+        //           自己克隆的 Icon 也要释放；窗体共享的 Icon 不能碰。
+        void DisposeTray()
+        {
+            if (tray == null) return;
+            try
+            {
+                tray.Visible = false;
+                ContextMenuStrip cm = tray.ContextMenuStrip;
+                tray.ContextMenuStrip = null;
+                if (cm != null) { try { cm.Dispose(); } catch { } }
+                Icon ti = tray.Icon;
+                tray.Icon = null;
+                tray.Dispose();
+                if (trayIconOwned && ti != null) { try { ti.Dispose(); } catch { } }
+            }
+            catch { }
+            tray = null;
+            trayIconOwned = false;
         }
 
         // 球按需创建：开关一开就得能出来，不能只改 Visible
@@ -125,7 +148,7 @@ namespace YanFu
                     bx = wa.Right - Dpi.Px(24) - bw;
                     by = wa.Bottom - Dpi.Px(24) - bh;
                 }
-                // 兜底：四边都夹住，别让球永久停在屏幕外（外部复评 127 的 P2）
+                // 兜底夹紧四边坐标，防止悬浮球停留在屏幕可视区之外
                 if (bx < wa.Left) bx = wa.Left + Dpi.Px(8);
                 if (by < wa.Top) by = wa.Top + Dpi.Px(8);
                 if (bx + bw > wa.Right) bx = wa.Right - bw;
@@ -192,7 +215,7 @@ namespace YanFu
                 healTray.Stop();
                 if (tray == null || !tray.Visible)
                 {
-                    try { if (tray != null) tray.Dispose(); } catch { }
+                    DisposeTray();   // 统一释放旧菜单与克隆图标
                     BuildTray();
                 }
             };
@@ -730,7 +753,7 @@ namespace YanFu
             snapshot = s;
 
             // 归档任务数 / 归档工作区存在性：后台数好、带版本回来合并，UI 线程不再为了这两行去枚举盘
-            //（死共享盘上 Directory.Exists 会卡住整个窗口；V48.5.19）
+            // （离线共享盘上直接调用 Directory.Exists 会阻塞 UI 线程）
             foreach (Desk.SnapshotArchived sa in s.Archived)
                 Desk.MergeArchivedCount(sa.Path, sa.Count, sa.Epoch);
             if (side != null)
@@ -757,13 +780,13 @@ namespace YanFu
                 if (rowsStale) side.Reload(workspaces, s);
             }
 
-            // 某格扫描崩了不能静默成“0 张单”：状态栏明确说一声（Gemini 网页复核 P3）。
+            // 单格扫描异常时不静默显示为“0 张单”，需在状态栏明确提示。
             int scanFailed = 0;
             foreach (Desk.SnapshotTask stx in s.Tasks) if (stx.ScanFailed) scanFailed++;
             if (scanFailed > 0)
                 SetStatusNotice("有 " + scanFailed + " 个任务扫描异常，看板可能少单；详情看运行日志");
 
-            // 工作区被外部删了：切到还能用的工作区，别停在死页（DeepSeek 118 的 P3-3）。
+            // 工作区被外部删除时自动切到可用工作区，避免停留在失效页面。
             // 连续两轮都读不到才切，防盘抖误判。存在性看后台快照，UI 线程不碰盘。
             if (ws != null && !WsExistsIn(s, ws.Path))
             {
@@ -772,7 +795,7 @@ namespace YanFu
                 else
                 {
                     // 盘根还在 = 目录真被删了，摘配置切走；
-                    // 盘根都不在 = 共享盘掉线/U 盘休眠/权限变化，只退页面，配置一个字不改（DeepSeek 119 的 P2）
+                    // 盘根不可达视为共享盘掉线/外设休眠/权限变化：只退回页面，不改写配置
                     if (WsDriveOkIn(s, ws.Path)) LeaveMissingWorkspace();
                     else LeaveUnreachableWorkspace();
                     return;
@@ -814,7 +837,7 @@ namespace YanFu
                 }
                 else if (++taskMissRounds < 2)
                 {
-                    // 读盘抖动/权限会让这一轮缺任务；连续两轮都缺才退（DeepSeek 118 的 P2）
+                    // 偶发读盘抖动或瞬时权限问题可能导致单轮缺任务，连续两轮缺失才退回
                     Program.Log("当前任务这轮没扫到，先不退（第 " + taskMissRounds + " 轮）：" + task.Path);
                 }
                 else
@@ -827,7 +850,7 @@ namespace YanFu
             long boardMs = sw.ElapsedMilliseconds;
             FillCards();
             // 工作区视图没有任务，FillBoard 不会被调用；这里补一次气泡刷新，
-            // 否则「N 个任务在跑」会停在旧值（DeepSeek 116 的 P2 发现）
+            // 确保“N 个任务在跑”计数同步更新
             if (task == null) RefreshBubble();
             if (Cfg.Get("perf_log", "0") == "1")
                 Program.Log("快照发布 " + sw.ElapsedMilliseconds + " ms（看板 " + boardMs +
@@ -883,7 +906,7 @@ namespace YanFu
         }
 
         // 工作区被外部删掉：摘掉它，切到还能用的工作区；一个都不剩就回欢迎页。
-        // 只清 task 不清 ws 会停在已经不存在的页面上（DeepSeek 118 的 P3-3）
+        // 同步清空 task 与 ws，避免停留在已失效的工作区页面
         void LeaveMissingWorkspace()
         {
             Workspace gone = ws;
@@ -995,7 +1018,7 @@ namespace YanFu
             taskMissRounds = 0;
             wsMissRounds = 0;
             // 恢复出来的是工作区首页，没有打开任何任务；lasttask 不清会在下次启动时
-            // 又去死盘上找一个已经不存在的任务（DeepSeek V44 回执 P4-1）
+            // 避免重复访问已离线磁盘上的失效任务路径
             if (!SetCfgSafe("lasttask", ""))
                 SetStatusNotice("盘恢复了，但上次任务记录没清掉；下次启动可能还去旧盘找任务");
             readFailNotice = false;
@@ -1155,7 +1178,7 @@ namespace YanFu
             base.OnFormClosing(e);
         }
 
-        // 锁屏/注销/断开会话时，TopMost 的提示窗要跟着收掉（DeepSeek 123 的 P3-4）
+        // 锁屏、注销或断开会话时同步收起置顶提示窗
         void OnSessionSwitch(object sender, SessionSwitchEventArgs e)
         {
             if (e.Reason == SessionSwitchReason.SessionLock ||
@@ -1182,19 +1205,7 @@ namespace YanFu
             try { if (ball != null) { ball.Close(); ball.Dispose(); } } catch { }
             try { if (bubble != null) { bubble.Close(); bubble.Dispose(); } } catch { }
             try { if (boardTip != null) { boardTip.Close(); boardTip.Dispose(); } } catch { }
-            try
-            {
-                if (tray != null)
-                {
-                    tray.Visible = false;
-                    ContextMenuStrip cm = tray.ContextMenuStrip;
-                    tray.ContextMenuStrip = null;
-                    if (cm != null) cm.Dispose();
-                    tray.Dispose();
-                }
-            }
-            catch { }
-            tray = null;   // 别让字段再指向已释放对象
+            DisposeTray();   // 统一拆托盘并释放菜单与克隆图标
             SystemEvents.SessionSwitch -= OnSessionSwitch;
             base.OnFormClosed(e);
         }

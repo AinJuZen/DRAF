@@ -108,7 +108,7 @@ Version is in `src\v46_AssemblyInfo.cs`.
 ## Repo layout
 
 ```
-src\          9 v46_*.cs + AI_MAP.md (the built-in AI map, Chinese) + app.manifest + icon
+src\          15 v46_*.cs + AI_MAP.md (the built-in AI map, Chinese) + app.manifest + icon
 scripts\      build.ps1
 docs\         screenshots; AI_MAP.en.md (English explanation of the AI workflow)
 CHANGELOG.md

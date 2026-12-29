@@ -17,6 +17,39 @@ namespace YanFu
                 else b.Append(c);
             return b.Append('"').ToString();
         }
+        // 与 Desk.Cell 严格可逆：仅当连续反斜杠紧邻 '|' 时，将 m 个 '\' 还原为 m/2 个 '\' 再接 '|'；
+        // 同时兼容旧台账把 "a\|b" 写成 "a\\|b" 的偶数反斜杠格式，其余反斜杠（含 UNC 路径）原样保留。
+        static string UnescapeCell(string s)
+        {
+            if (string.IsNullOrEmpty(s) || s.IndexOf('\\') < 0) return s;
+            var b = new StringBuilder(s.Length);
+            int i = 0;
+            while (i < s.Length)
+            {
+                if (s[i] == '\\')
+                {
+                    int start = i;
+                    while (i < s.Length && s[i] == '\\') i++;
+                    int run = i - start;
+                    if (i < s.Length && s[i] == '|')
+                    {
+                        b.Append('\\', run / 2);
+                        b.Append('|');
+                        i++;
+                    }
+                    else
+                    {
+                        b.Append('\\', run);
+                    }
+                }
+                else
+                {
+                    b.Append(s[i]);
+                    i++;
+                }
+            }
+            return b.ToString();
+        }
         static FileAttributes Plain(string path)
         {
             FileAttributes a = File.GetAttributes(path);
@@ -102,7 +135,7 @@ namespace YanFu
                     found=name;
                     if(!list) continue;
                     total++;
-                    if(entryPairs.Count>=4096) continue;   // 048 F5：超过 4096 不再让整份列表失败；截断输出并标 truncated
+                    if(entryPairs.Count>=4096) continue;   // 超过 4096 条时截断输出并标记 truncated，避免整份列表失败
                     rawNames.Add(name);
                     entryPairs.Add(new KeyValuePair<string,string>(id,name));
                 }
@@ -153,10 +186,10 @@ namespace YanFu
                 if(!line.StartsWith("| ") || !line.EndsWith(" |") || line.Length<4) throw new InvalidDataException();
                 string[] cells=line.Substring(2,line.Length-4).Split(new string[]{" | "},StringSplitOptions.None);
                 if(cells.Length!=8 || cells[0].Length==0 || cells[7].Length==0) throw new InvalidDataException();
-                rows.Add("{\"id\":"+Quote(cells[0].Replace("\\|","|"))+",\"assignee\":"+Quote(cells[2].Replace("\\|","|"))+
-                    ",\"title\":"+Quote(cells[3].Replace("\\|","|"))+",\"where\":"+Quote(cells[4].Replace("\\|","|"))+
-                    ",\"created\":"+Quote(cells[5].Replace("\\|","|"))+",\"modified\":"+Quote(cells[6].Replace("\\|","|"))+
-                    ",\"handoff_candidate\":"+(cells[7]=="已完成"?"true":"false")+",\"display_status\":"+Quote(cells[7].Replace("\\|","|"))+"}");
+                rows.Add("{\"id\":"+Quote(UnescapeCell(cells[0]))+",\"assignee\":"+Quote(UnescapeCell(cells[2]))+
+                    ",\"title\":"+Quote(UnescapeCell(cells[3]))+",\"where\":"+Quote(UnescapeCell(cells[4]))+
+                    ",\"created\":"+Quote(UnescapeCell(cells[5]))+",\"modified\":"+Quote(UnescapeCell(cells[6]))+
+                    ",\"handoff_candidate\":"+(cells[7]=="已完成"?"true":"false")+",\"display_status\":"+Quote(UnescapeCell(cells[7]))+"}");
             }
             return "{\"source\":\"ledger.md\",\"live\":false,\"may_be_stale\":true,\"delivery_verified\":false,\"acceptance_verified\":false,\"last_change_local\":"+
                 Quote(m.Groups[1].Value)+",\"tickets\":["+String.Join(",",rows.ToArray())+"]}\n";

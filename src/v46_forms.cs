@@ -1,4 +1,4 @@
-﻿// 严父 DRAF · v38l · 拆分版
+﻿// 严父 DRAF · 弹窗与对话框
 // 多文件 partial，编译仍是一个 exe，零依赖，.NET Framework 4，WinForms。
 //
 // 层级：工作区（一个文件夹）→ 任务（一个子文件夹）→ 格子的 inbox/outbox + 产出
@@ -72,7 +72,7 @@ namespace YanFu
             Controls.Add(box);
 
             // 选中「＋ 新建工作区…」就立刻弹文件夹选择；取消则退回上一个工作区。
-            // 不再等「确定」才开始选文件夹（用户 2026-11-25 指出的顺序问题）。
+            // 打开对话框后先选文件夹，再自动带出默认名称。
             Workspace lastReal = box.SelectedItem as Workspace;
             bool picking = false;
             box.SelectedIndexChanged += delegate
@@ -817,7 +817,7 @@ namespace YanFu
                 {
                     try
                     {
-                        if (File.Exists(Program.LogFile)) Process.Start("notepad.exe", "\"" + Program.LogFile + "\"");
+                        if (File.Exists(Program.LogFile)) { using (Process.Start("notepad.exe", "\"" + Program.LogFile + "\"")) { } }
                         else MessageBox.Show("还没有日志：程序还没写过。\n\n应该在：" + Program.LogFile, "严父");
                     }
                     catch (Exception ex) { MessageBox.Show("打不开：" + ex.Message, "严父"); }
@@ -848,7 +848,7 @@ namespace YanFu
                 back.Kind = SoftKind.Ghost;
                 back.Text = "已忽略 " + nHidden + " 个";
                 back.Size = Dpi.Sz(94, 28);
-                // 开发者模式这一行已有 帮助/复制诊断摘要/运行日志；把「已忽略」挪到下一行，避免和「复制诊断摘要」重叠（045 指出）
+                // 开发者模式这一行已有 帮助/复制诊断摘要/运行日志；将「已忽略」放到下一行，避免控件重叠
                 if (Cfg.Dev) cur += Dpi.Px(34);
                 back.Location = new Point(Dpi.Px(Cfg.Dev ? 20 : 102), cur);
                 back.Click += delegate
@@ -859,7 +859,7 @@ namespace YanFu
                 Controls.Add(back);
             }
 
-            // 版本号：设置窗底部直接显示当前是哪一版（2026-12-20 加）
+            // 版本号：设置窗底部直接显示当前版本
             cur += Dpi.Px(28) + Dpi.Px(6);
             Label verLabel = new Label();
             verLabel.Text = "版本：" + Brand.DisplayVersion;
@@ -1281,7 +1281,7 @@ AI 没被认出来？
             return s;
         }
 
-        // 单行脱敏：多行消息先切行，$ 才是行尾（V39 回执 P2-B）
+        // 单行脱敏：多行消息先切行，确保 $ 匹配行尾
         static string RedactLine(string s)
         {
             // 1) 引号里的整段路径：允许空格、单引号，吃到最后一个引号
@@ -1471,7 +1471,7 @@ AI 没被认出来？
         // reason：失败原因（旧链被顶掉 / 剪贴板被占）；成功为空
         public static void SetClipboardAsync(string text, Action<bool, string> done)
         {
-            // 先作废旧链，再走成功快路径：否则旧链下一个 tick 会把新内容盖回去（DSH 152 P2）
+            // 先作废旧链，再走成功快路径：避免旧链下一个 tick 把新内容覆盖回去
             int session = ++clipSession;
             Action<bool, string> oldPending = clipPending;
             clipPending = null;
@@ -1519,7 +1519,7 @@ AI 没被认出来？
         }
 
         // 同一 key 在 seconds 内只写一条：扫盘持久故障时别按轮询刷屏
-        // value 是“到期时间”，清理只删已到期项；不再删最旧一半，避免把还在窗口内的 key 挤掉后级联重放（V48.2 复评 P3-2）
+        // value 是“到期时间”，清理只删已到期项；不按数量淘汰未过期项，避免窗口内 key 被挤掉后级联重放
         static readonly Dictionary<string, DateTime> LogThrottle = new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);
         static DateTime LastLogThrottleCleanup = DateTime.MinValue;
         static readonly TimeSpan LogThrottleCleanupEvery = TimeSpan.FromMinutes(1);
@@ -1532,7 +1532,7 @@ AI 没被认出来？
                 DateTime expiry;
                 if (LogThrottle.TryGetValue(key, out expiry) && now < expiry) return;
                 LogThrottle[key] = now.AddSeconds(seconds);
-                // 全表清理限频：最多每分钟一次，避免大量 key 时每次调用都 O(N) 扫（V48.3 复评 P3）
+                // 全表清理限频：最多每分钟一次，避免大量 key 时每次调用都 O(N) 扫描
                 if (LogThrottle.Count > 512 && (now - LastLogThrottleCleanup) >= LogThrottleCleanupEvery)
                 {
                     LastLogThrottleCleanup = now;
@@ -1557,9 +1557,9 @@ AI 没被认出来？
         static DateTime LastLogStampCleanupUtc = DateTime.MinValue;
         static readonly TimeSpan LogStampCleanupEvery = TimeSpan.FromMinutes(1);
 
-        // 同一路径 + 同一 mtime 只写一条：坏文件不改，就不按扫描周期重复刷（工单 138 问题 5）。
+        // 同一路径 + 同一 mtime 只记录一次，避免损坏文件未修改时随扫描周期重复刷日志。
         // 键是路径，正常情况下一个坏路径一条；超过高水位时只清理 30 分钟没再见的僵尸键，
-        // 仍活跃的坏文件不淘汰，避免 8192 以上级联全刷；清理限频每分钟一次，避免 O(N²)（V48.3 复评 P3）。
+        // 仍活跃的坏文件不淘汰，避免高并发时级联全刷；清理限频每分钟一次，避免 O(N²)。
         public static void LogOncePerStamp(string key, string stamp, string line)
         {
             DateTime now = DateTime.UtcNow;

@@ -32,7 +32,7 @@ namespace YanFu
             return code;
         }
 
-        // 048 N6：意外异常时带出异常类型名，别把内部缺陷伪装成纯 read_failed
+        // 意外异常时带出异常类型名，避免把内部缺陷伪装成普通 read_failed
         static int Fail(int code,string error,string detail)
         {
             StringBuilder sb=new StringBuilder();
