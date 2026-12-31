@@ -105,12 +105,22 @@ powershell -ExecutionPolicy Bypass -File scripts\build.ps1
 
 Version is in `src\v46_AssemblyInfo.cs`.
 
+## Support 严父 (DRAF)
+
+严父 (DRAF) is free and open source under the MIT License. If it saves you time, you can support its maintenance and updates:
+
+- Afdian (WeChat Pay / Alipay): <https://afdian.com/a/juzen>
+- WeChat tip QR (small amounts, ≤ 200 CNY per tip): see [DONATE.md](DONATE.md)
+
+Tips are voluntary: they do not buy the software, do not unlock any features, and do not change the open-source license. A GitHub star, an issue, or a PR is equally appreciated.
+
 ## Repo layout
 
 ```
 src\          15 v46_*.cs + AI_MAP.md (the built-in AI map, Chinese) + app.manifest + icon
 scripts\      build.ps1
-docs\         screenshots; AI_MAP.en.md (English explanation of the AI workflow)
+docs\         screenshots; sponsor QR (docs\sponsor\); AI_MAP.en.md (English explanation of the AI workflow)
+DONATE.md     ways to support the project
 CHANGELOG.md
 LICENSE       MIT
 ```

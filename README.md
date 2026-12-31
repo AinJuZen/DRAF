@@ -73,12 +73,22 @@ powershell -ExecutionPolicy Bypass -File scripts\build.ps1
 
 版本号在 `src\v46_AssemblyInfo.cs`。
 
+## 支持严父
+
+严父是 MIT 开源、免费使用的。如果它帮到了你，欢迎纯自愿赞赏，用来支持后续维护与更新：
+
+- 爱发电（微信 / 支付宝）：<https://afdian.com/a/juzen>
+- 微信赞赏码（小额，单笔 ≤200 元）：见 [DONATE.md](DONATE.md)
+
+赞赏不是购买软件，不解锁任何功能，也不改变开源许可；不承诺具体功能或时间。Star、Issue、PR 同样是很好的支持。
+
 ## 目录
 
 ```
 src\        15 个 v46_*.cs + AI_MAP.md（内置 AI 操作地图）+ app.manifest + 图标
 scripts\    build.ps1
-docs\       截图
+docs\       截图、赞赏码（docs\sponsor\）
+DONATE.md   赞赏方式
 CHANGELOG.md
 LICENSE     MIT
 ```
