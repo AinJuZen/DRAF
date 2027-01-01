@@ -1262,7 +1262,7 @@ namespace YanFu
                 ScanClaims(Path.Combine(dir, InboxName, "在做"), code, map, ref incomplete);
 
                 ScanSide(Path.Combine(dir, OutboxName), true, code, taskPath, map,
-                    seenOut, dupOut, seenIn, dupIn, false, ref incomplete);
+                    seenIn, dupIn, seenOut, dupOut, false, ref incomplete);
             }
             if (cellsIncomplete) incomplete = true;
 
